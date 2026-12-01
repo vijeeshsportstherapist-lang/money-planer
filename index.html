@@ -115,6 +115,7 @@ section[hidden]{display:none}
       <div class="grid2">
         <div><label for="exAmt">Amount</label><input id="exAmt" type="number" inputmode="decimal" min="0" placeholder="0"></div>
         <div><label for="exCat">Category</label><select id="exCat"></select></div>
+        <div><label for="exPay">Paid by</label><select id="exPay"></select></div>
       </div>
       <div class="row" style="margin-top:8px">
         <input id="exNote" class="grow" placeholder="Note (optional)" aria-label="Note">
@@ -164,6 +165,19 @@ section[hidden]{display:none}
     <div class="card">
       <h2>Budget by category</h2>
       <div id="catBars"></div>
+    </div>
+    <div class="card">
+      <h2>My categories</h2>
+      <div class="row">
+        <input id="catNew" class="grow" placeholder="New category, e.g. Gym" aria-label="New category name" maxlength="24">
+        <button class="primary" id="addCat">Add</button>
+      </div>
+      <div class="row wrap-r" id="catList" style="margin-top:10px"></div>
+      <div class="muted" style="margin-top:6px">Deleting a category moves its spending to Other.</div>
+    </div>
+    <div class="card">
+      <h2>Paid by</h2>
+      <div id="payLine"></div>
     </div>
     <div class="card">
       <h2>Bills</h2>
@@ -249,6 +263,31 @@ section[hidden]{display:none}
       <div class="muted" id="bkMsg" style="margin-top:6px"></div>
     </div>
   </section>
+  <!-- MORE: debts and year goals -->
+  <section id="tab-more" hidden>
+    <div class="card">
+      <h2>Debt tracker</h2>
+      <div class="muted" id="debtSum" style="margin-bottom:8px"></div>
+      <div class="grid2">
+        <div><label for="dName">Debt</label><input id="dName" placeholder="e.g. Bike loan"></div>
+        <div><label for="dTotal">Total owed</label><input id="dTotal" type="number" inputmode="decimal"></div>
+        <div><label for="dPaid">Already paid</label><input id="dPaid" type="number" inputmode="decimal" placeholder="0"></div>
+        <div><label for="dEmi">Monthly payment</label><input id="dEmi" type="number" inputmode="decimal"></div>
+      </div>
+      <button class="primary" id="addDebt" style="margin-top:8px;width:100%">Add debt</button>
+    </div>
+    <div id="debtList"></div>
+    <div class="card">
+      <h2 id="yearTitle">Year goals</h2>
+      <div class="bar" style="margin-bottom:6px"><i id="yBar" style="width:0"></i></div>
+      <div class="muted" id="ySum" style="margin-bottom:8px"></div>
+      <div class="row">
+        <input id="yText" class="grow" placeholder="e.g. Save ₹50,000" aria-label="New year goal" maxlength="80">
+        <button class="primary" id="addY">Add</button>
+      </div>
+      <div class="list" id="yList" style="margin-top:8px"></div>
+    </div>
+  </section>
 </div>
 
 <nav aria-label="Sections"><div class="in" role="tablist">
@@ -257,12 +296,15 @@ section[hidden]{display:none}
   <button role="tab" data-tab="goals" aria-selected="false">Goals</button>
   <button role="tab" data-tab="payday" aria-selected="false">Payday</button>
   <button role="tab" data-tab="coach" aria-selected="false">Coach</button>
+  <button role="tab" data-tab="more" aria-selected="false">Debts</button>
 </div></nav>
 <canvas class="conf" id="conf"></canvas>
 
 <script>
 (function(){
-var CATS=['Rent','Household','Parents','Food','Transport','Bills','Shopping','Health','Fun','Education','Other'];
+var CATS_DEF=['Rent','Household','Parents','Food','Transport','Bills','Shopping','Health','Fun','Education','Other'];
+var CATS=CATS_DEF.slice();
+var PAYS=['Cash','UPI','Card','Bank'];
 var NEEDS=['Food','Transport','Bills','Health','Education'];
 var AFFIRM=['Small amounts saved daily add up.','I decide where my money goes.','Spend with a plan, not on impulse.','Every rupee has a job.','Progress counts more than perfection.','Save first, then spend.','Today I make one good money choice.'];
 var MOODS=[['Calm','😌'],['Okay','🙂'],['Stressed','😟'],['Impulsive','🤪']];
@@ -320,7 +362,7 @@ function renderToday(){
   var bar=$('dayBar');bar.className=barCls(pct);bar.firstElementChild.style.width=Math.min(100,pct)+'%';
   var pill=$('dayPill');pill.textContent=!b?'No budget':pct>=100?'Over':pct>=80?'Close':'On track';pill.className='pill '+(pct>=100?'bad':pct>=80?'warn':'');
   $('dailyBudget').value=S.dailyBudget;
-  $('exList').innerHTML=list.length?list.map(function(e){return '<div class="item"><div class="grow"><b>'+esc(e.cat)+'</b><div class="muted">'+esc(e.note||'')+'</div></div><b class="num">'+fmt(e.amt)+'</b><button class="ghost" data-delex="'+e.id+'" aria-label="Delete expense">✕</button></div>'}).join(''):'<div class="empty">No spending logged this day.</div>';
+  $('exList').innerHTML=list.length?list.map(function(e){return '<div class="item"><div class="grow"><b>'+esc(e.cat)+'</b><div class="muted">'+esc(e.pay||'Cash')+(e.note?' · '+esc(e.note):'')+'</div></div><b class="num">'+fmt(e.amt)+'</b><button class="ghost" data-delex="'+e.id+'" aria-label="Delete expense">✕</button></div>'}).join(''):'<div class="empty">No spending logged this day.</div>';
   var t=S.tasks[d]||[{t:'',d:0},{t:'',d:0},{t:'',d:0}];
   $('tasks').innerHTML=t.map(function(x,i){return '<div class="item"><input type="checkbox" data-tdone="'+i+'" '+(x.d?'checked':'')+' style="width:auto" aria-label="Task '+(i+1)+' done"><input data-ttxt="'+i+'" value="'+esc(x.t)+'" placeholder="Money task '+(i+1)+'" aria-label="Task '+(i+1)+'"></div>'}).join('');
   var mood=S.moods[d];
@@ -337,6 +379,9 @@ function renderMonth(){
   var sv=monSav(m), saved=sum(sv,function(e){return e.amt});
   $('mSave').textContent=fmt(saved);
   $('mRate').textContent=inc?('Save rate '+Math.round(saved/inc*100)+'% · Unallocated '+fmt(inc-spent-saved)):'Add income to see your save rate.';
+  $('catList').innerHTML=CATS.map(function(c){return '<span class="pill" style="display:inline-flex;align-items:center;gap:4px">'+esc(c)+(c==='Other'?'':'<button class="ghost" data-delcat="'+esc(c)+'" aria-label="Delete category '+esc(c)+'" style="padding:0 2px;color:var(--bad)">✕</button>')+'</span>'}).join('');
+  var pt={};ex.forEach(function(e){var k=e.pay||'Cash';pt[k]=(pt[k]||0)+e.amt});
+  $('payLine').innerHTML=PAYS.map(function(k){return '<div class="item"><span>'+k+(k==='Card'?' <span class="muted">(pay this card bill)</span>':'')+'</span><b class="num">'+fmt(pt[k]||0)+'</b></div>'}).join('');
   $('savGoal').innerHTML='<option value="">No goal</option>'+S.goals.map(function(g){return '<option value="'+g.id+'">'+esc(g.name)+'</option>'}).join('');
   $('savList').innerHTML=sv.map(function(e){var g=S.goals.filter(function(x){return x.id==e.goal})[0];return '<div class="item"><div class="grow">'+(g?esc(g.name):'General savings')+'<div class="muted">'+e.date+'</div></div><b class="num">'+fmt(e.amt)+'</b><button class="ghost" data-delsav="'+e.id+'" aria-label="Delete savings entry">✕</button></div>'}).join('');
   $('incList').innerHTML=monInc(m).map(function(e){return '<div class="item"><div class="grow">'+esc(e.src||'Income')+'<div class="muted">'+e.date+'</div></div><b class="num">'+fmt(e.amt)+'</b><button class="ghost" data-delinc="'+e.id+'" aria-label="Delete income">✕</button></div>'}).join('');
@@ -356,6 +401,26 @@ function renderMonth(){
 
 /* GOALS */
 function monthsLeft(g){var r=g.target-g.saved;if(r<=0)return 0;return g.monthly>0?Math.ceil(r/g.monthly):null}
+/* DEBTS + YEAR GOALS */
+function goalYear(){var d=new Date();return d.getMonth()>=10?d.getFullYear()+1:d.getFullYear()}
+function renderMore(){
+  var D=S.debts||[];
+  var rem=sum(D,function(d){return Math.max(0,d.total-d.paid)});
+  $('debtSum').textContent=D.length?('Total still owed: '+fmt(rem)):'Add a loan or credit card balance to track it.';
+  $('debtList').innerHTML=D.map(function(d){
+    var left=Math.max(0,d.total-d.paid),p=d.total?Math.min(100,d.paid/d.total*100):0;
+    var m=left===0?0:(d.emi>0?Math.ceil(left/d.emi):null), eta='';
+    if(m===0)eta='Paid off';
+    else if(m==null)eta='Add a monthly payment to see when you will be debt-free';
+    else{var t=new Date();t.setMonth(t.getMonth()+m);eta=m+' month'+(m===1?'':'s')+' left · debt-free by '+t.toLocaleDateString('en-IN',{month:'short',year:'numeric'})}
+    return '<div class="card"><div class="row between"><b>'+esc(d.name)+'</b><button class="ghost" data-deldebt="'+d.id+'" aria-label="Delete debt">✕</button></div><div class="row between muted"><span class="num">'+fmt(d.paid)+' paid of '+fmt(d.total)+'</span><b>'+Math.floor(p)+'%</b></div><div class="bar" style="margin:6px 0"><i style="width:'+p+'%"></i></div><div class="muted">'+fmt(left)+' left · '+eta+'</div><div class="row" style="margin-top:8px"><input type="number" inputmode="decimal" placeholder="Payment amount" id="dp-'+d.id+'" aria-label="Payment amount" class="grow"><button class="primary" data-paydebt="'+d.id+'">Add payment</button></div></div>';
+  }).join('');
+  var Y=S.ygoals||[], done=Y.filter(function(g){return g.done}).length;
+  $('yearTitle').textContent=goalYear()+' goals';
+  $('yBar').style.width=(Y.length?done/Y.length*100:0)+'%';
+  $('ySum').textContent=Y.length?(done+' of '+Y.length+' done'):'Write down what you want to achieve this year.';
+  $('yList').innerHTML=Y.map(function(g){return '<div class="item"><input type="checkbox" data-ydone="'+g.id+'" '+(g.done?'checked':'')+' style="width:auto" aria-label="Mark goal done"><div class="grow" style="'+(g.done?'text-decoration:line-through;color:var(--muted)':'')+'">'+esc(g.text)+'</div><button class="ghost" data-dely="'+g.id+'" aria-label="Delete goal">✕</button></div>'}).join('');
+}
 function renderGoals(){
   $('goalList').innerHTML=S.goals.length?S.goals.map(function(g){
     var p=g.target?Math.min(100,g.saved/g.target*100):0, ml=monthsLeft(g);
@@ -395,6 +460,10 @@ function insightLines(){
   if(s.inc)L.push('Save rate: you saved '+fmt(sv)+' ('+Math.round(sv/s.inc*100)+'% of income). '+fmt(s.inc-s.spent-sv)+' is still unallocated.');
   var g=S.goals.filter(function(g){return g.saved<g.target})[0];
   if(g){var ml=monthsLeft(g);L.push('Savings: "'+g.name+'" is at '+Math.floor(g.saved/g.target*100)+'%'+(ml?', about '+ml+' months away at '+fmt(g.monthly)+'/month.':'.'))}
+  var cardSpend=sum(monExp(s.m).filter(function(e){return e.pay==='Card'}),function(e){return e.amt});
+  if(cardSpend)L.push('Card spending this month: '+fmt(cardSpend)+'. Keep this amount ready for the card bill.');
+  var dr=sum(S.debts||[],function(d){return Math.max(0,d.total-d.paid)});
+  if(dr)L.push('Debt: you still owe '+fmt(dr)+' across '+S.debts.filter(function(d){return d.paid<d.total}).length+' debt(s).');
   L.push('Net worth: '+fmt(s.nw)+'.');
   L.push('Last 7 days: '+fmt(s.wk)+' spent, about '+fmt(s.wk/7)+' a day.');
   L.push(s.unpaid.length?'Unpaid bills this month: '+s.unpaid.map(function(b){return b.name+' ('+fmt(b.amt)+')'}).join(', ')+'.':'All bills are marked paid.');
@@ -425,17 +494,24 @@ document.addEventListener('click',function(e){
   var t=e.target;
   var tab=t.closest('[data-tab]');
   if(tab){document.querySelectorAll('[data-tab]').forEach(function(b){b.setAttribute('aria-selected',b===tab)});
-    ['today','month','goals','payday','coach'].forEach(function(n){$('tab-'+n).hidden=n!==tab.dataset.tab});
-    if(tab.dataset.tab==='month')renderMonth();if(tab.dataset.tab==='goals')renderGoals();if(tab.dataset.tab==='coach')refreshBackup();
+    ['today','month','goals','payday','coach','more'].forEach(function(n){$('tab-'+n).hidden=n!==tab.dataset.tab});
+    if(tab.dataset.tab==='month')renderMonth();if(tab.dataset.tab==='goals')renderGoals();if(tab.dataset.tab==='coach')refreshBackup();if(tab.dataset.tab==='more')renderMore();
     window.scrollTo(0,0);return}
   if(t.id==='prevDay'){viewDay=shiftDay(viewDay,-1);renderToday()}
   if(t.id==='nextDay'){viewDay=shiftDay(viewDay,1);renderToday()}
   if(t.id==='prevMon'){viewMon=shiftMon(viewMon,-1);renderMonth()}
   if(t.id==='nextMon'){viewMon=shiftMon(viewMon,1);renderMonth()}
-  if(t.id==='addEx'){var a=+$('exAmt').value;if(a>0){S.exp.push({id:uid(),date:viewDay,cat:$('exCat').value,amt:a,note:$('exNote').value.trim()});$('exAmt').value='';$('exNote').value='';save();renderToday()}else $('exAmt').focus()}
+  if(t.id==='addEx'){var a=+$('exAmt').value;if(a>0){S.exp.push({id:uid(),date:viewDay,cat:$('exCat').value,pay:$('exPay').value,amt:a,note:$('exNote').value.trim()});$('exAmt').value='';$('exNote').value='';save();renderToday()}else $('exAmt').focus()}
   if(t.dataset.delex){S.exp=S.exp.filter(function(x){return x.id!=t.dataset.delex});save();renderToday()}
   if(t.dataset.mood){S.moods[viewDay]=S.moods[viewDay]===t.dataset.mood?null:t.dataset.mood;save();renderToday()}
   if(t.id==='addInc'){var a=+$('incAmt').value;if(a>0){S.inc.push({id:uid(),date:(viewMon===today().slice(0,7)?today():viewMon+'-01'),amt:a,src:$('incSrc').value.trim()});$('incAmt').value='';$('incSrc').value='';save();renderMonth()}}
+  if(t.id==='addDebt'){var n=$('dName').value.trim(),tot=+$('dTotal').value;if(n&&tot>0){S.debts=S.debts||[];S.debts.push({id:uid(),name:n,total:tot,paid:Math.min(tot,+$('dPaid').value||0),emi:+$('dEmi').value||0});['dName','dTotal','dPaid','dEmi'].forEach(function(i){$(i).value=''});save();renderMore()}}
+  if(t.dataset.deldebt){S.debts=(S.debts||[]).filter(function(x){return x.id!=t.dataset.deldebt});save();renderMore()}
+  if(t.dataset.paydebt){var d=(S.debts||[]).filter(function(x){return x.id==t.dataset.paydebt})[0],a=+$('dp-'+t.dataset.paydebt).value;if(d&&a>0){d.paid=Math.min(d.total,d.paid+a);save();renderMore();if(d.paid>=d.total)confetti()}}
+  if(t.id==='addY'){var tx=$('yText').value.trim();if(tx){S.ygoals=S.ygoals||[];S.ygoals.push({id:uid(),text:tx,done:false});$('yText').value='';save();renderMore()}}
+  if(t.dataset.dely){S.ygoals=(S.ygoals||[]).filter(function(x){return x.id!=t.dataset.dely});save();renderMore()}
+  if(t.id==='addCat'){var n=$('catNew').value.trim();if(n&&CATS.map(function(c){return c.toLowerCase()}).indexOf(n.toLowerCase())<0){CATS.push(n);S.cats=CATS.slice();S.budgets[n]=S.budgets[n]||0;save();fillCats();renderMonth();$('catNew').value=''}}
+  if(t.dataset.delcat){var n=t.dataset.delcat;S.exp.forEach(function(x){if(x.cat===n)x.cat='Other'});CATS=CATS.filter(function(c){return c!==n});S.cats=CATS.slice();delete S.budgets[n];save();fillCats();renderMonth();renderToday()}
   if(t.id==='addSav'){var a=+$('savAmt').value;if(a>0){var gid=$('savGoal').value;S.sav=S.sav||[];S.sav.push({id:uid(),date:(viewMon===today().slice(0,7)?today():viewMon+'-01'),amt:a,goal:gid});
     var g=S.goals.filter(function(x){return x.id==gid})[0];if(g)g.saved+=a;$('savAmt').value='';save();renderMonth()}else $('savAmt').focus()}
   if(t.dataset.delsav){var en=(S.sav||[]).filter(function(x){return x.id==t.dataset.delsav})[0];if(en){var g=S.goals.filter(function(x){return x.id==en.goal})[0];if(g)g.saved=Math.max(0,g.saved-en.amt)}S.sav=(S.sav||[]).filter(function(x){return x.id!=t.dataset.delsav});save();renderMonth()}
@@ -461,6 +537,7 @@ document.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='dailyBudget'){S.dailyBudget=+t.value||0;save();renderToday()}
   if(t.dataset.bud){S.budgets[t.dataset.bud]=+t.value||0;save();renderMonth()}
+  if(t.dataset.ydone){var g=(S.ygoals||[]).filter(function(x){return x.id==t.dataset.ydone})[0];if(g){g.done=t.checked;save();renderMore();if(t.checked&&S.ygoals.every(function(x){return x.done}))confetti()}}
   if(t.dataset.bpaid){var b=S.bills.filter(function(x){return x.id==t.dataset.bpaid})[0];b.paid=b.paid||{};b.paid[viewMon]=t.checked;save();renderMonth()}
   if(t.dataset.tdone!==undefined){setTasks(function(a){a[+t.dataset.tdone].d=t.checked?1:0})}
 });
@@ -477,8 +554,11 @@ function refreshBackup(){$('backup').value=JSON.stringify(S)}
 if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){navigator.serviceWorker.register('sw.js').catch(function(){})}
 /* init */
 load();
+if(S.cats&&S.cats.length){CATS=S.cats.slice();if(CATS.indexOf('Other')<0)CATS.push('Other')}
 if(S.theme)document.documentElement.setAttribute('data-theme',S.theme);
-$('exCat').innerHTML=CATS.map(function(c){return '<option>'+c+'</option>'}).join('');
+function fillCats(){$('exCat').innerHTML=CATS.map(function(c){return '<option>'+esc(c)+'</option>'}).join('')}
+fillCats();
+$('exPay').innerHTML=PAYS.map(function(c){return '<option>'+c+'</option>'}).join('');
 $('qchips').innerHTML=['Am I over budget?','Where does my money go?','Which bills are due?','How are my goals?','What is my net worth?'].map(function(q){return '<button class="chip" data-q="'+q+'">'+q+'</button>'}).join('');
 renderToday();renderSplit();
 })();
